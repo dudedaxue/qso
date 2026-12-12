@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leaflet 多底图与沉浸看图浏览器</title>
+    
+    <!-- 引入 Leaflet 样式文件 -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #0b0f19;
+        }
+        #map {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 城市/海域快速切换控件样式 */
+        .city-selector-box {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 6px 10px;
+            border-radius: 4px;
+            box-shadow: 0 1px 5px rgba(0,0,0,0.4);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .city-selector-box label {
+            font-size: 13px;
+            font-weight: bold;
+            color: #333;
+            white-space: nowrap;
+        }
+        .city-selector-box select {
+            padding: 4px 6px;
+            font-size: 13px;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+            outline: none;
+            cursor: pointer;
+            background-color: #f9f9f9;
+        }
+        .city-selector-box select:hover {
+            border-color: #888;
+        }
+
+        /* 沉浸看图按钮样式 */
+        #immersive-btn {
+            position: fixed;
+            bottom: 24px;
+            right: 16px;
+            z-index: 1000;
+            background: rgba(20, 25, 35, 0.85);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            padding: 8px 14px;
+            border-radius: 6px;
+            font-size: 13px;
+            cursor: pointer;
+            backdrop-filter: blur(6px);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+            transition: all 0.2s ease;
+            user-select: none;
+        }
+        #immersive-btn:hover {
+            background: rgba(35, 45, 65, 0.95);
+            border-color: rgba(255, 255, 255, 0.5);
+        }
+
+        /* 沉浸模式激活时隐藏所有 Leaflet 控件与版权水印 */
+        body.immersive-mode .leaflet-control-container {
+            display: none !important;
+        }
+        body.immersive-mode #immersive-btn {
+            opacity: 0.35;
+        }
+        body.immersive-mode #immersive-btn:hover {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+    <button id="immersive-btn" title="快捷键：H 切换 / Esc 退出">沉浸看图</button>
+
+    <!-- 引入 Leaflet 脚本文件 -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        // =========================================================================
+        // 1. 定义底图图层
+        // =========================================================================
+        
+        // 高德 - 纯卫星影像 (style=6)
+        const gaodeSatImg = L.tileLayer('https://webst{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {
+            subdomains: ['01', '02', '03', '04'],
+            maxZoom: 18,
+            attribution: '&copy; 高德卫星影像'
+        });
+
+        // 高德 - 城市标准 (中文) (style=7)
+        const gaodeCityCN = L.tileLayer('https://webrd{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}', {
+            subdomains: ['01', '02', '03', '04'],
+            maxZoom: 18,
+            attribution: '&copy; 高德地图'
+        });
+
+        // Esri 暗黑科技底图 (暗灰基底 + 路网地名注记)
+        const esriDarkBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 16,
+            attribution: 'Tiles &copy; Esri'
+        });
+        const esriDarkRef = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 16
+        });
+        const esriDarkTech = L.layerGroup([esriDarkBase, esriDarkRef]);
+
+        // 海洋地形图 (Esri Ocean Basemap + 海洋注记)
+        const esriOceanBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 13,
+            attribution: 'Tiles &copy; Esri &mdash; GEBCO, NOAA, National Geographic'
+        });
+        const esriOceanRef = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Reference/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 13
+        });
+        const oceanTerrain = L.layerGroup([esriOceanBase, esriOceanRef]);
+
+        // =========================================================================
+        // 2. 初始化地图 (初始世界地图视野 + 默认高德纯卫星影像)
+        // =========================================================================
+        const map = L.map('map', {
+            center: [20, 105],          // 初始世界地图视野中心
+            zoom: 3,                    // 初始世界地图缩放级别
+            minZoom: 2,
+            worldCopyJump: true,
+            layers: [gaodeSatImg],      // 默认加载高德纯卫星影像
+            zoomControl: true
+        });
+
+        // =========================================================================
+        // 3. 配置右上角底图切换面板
+        // =========================================================================
+        const baseMaps = {
+            "高德 - 纯卫星影像": gaodeSatImg,
+            "高德 - 城市标准 (中文)": gaodeCityCN,
+            "Esri - 暗黑科技底图": esriDarkTech,
+            "海洋地形图": oceanTerrain
+        };
+
+        L.control.layers(baseMaps, null, { collapsed: false }).addTo(map);
+
+        // =========================================================================
+        // 4. 添加左上角“快速定位”控件 (含世界全景、国内城市与海域)
+        // =========================================================================
+        const locations = [
+            { name: "世界全景", coords: [20, 105], zoom: 3 },
+            { name: "北京市", coords: [39.9042, 116.4074], zoom: 12 },
+            { name: "上海市", coords: [31.2304, 121.4737], zoom: 12 },
+            { name: "广州市", coords: [23.1291, 113.2644], zoom: 12 },
+            { name: "深圳市", coords: [22.5431, 114.0579], zoom: 12 },
+            { name: "杭州市", coords: [30.2741, 120.1551], zoom: 12 },
+            { name: "成都市", coords: [30.5728, 104.0668], zoom: 12 },
+            { name: "武汉市", coords: [30.5928, 114.3055], zoom: 12 },
+            { name: "西安市", coords: [34.3416, 108.9398], zoom: 12 },
+            { name: "南海及周边海域", coords: [15.5, 114.5], zoom: 5 },
+            { name: "马里亚纳海沟", coords: [11.35, 142.2], zoom: 6 }
+        ];
+
+        const CityControl = L.Control.extend({
+            options: {
+                position: 'topleft'
+            },
+            onAdd: function () {
+                const container = L.DomUtil.create('div', 'city-selector-box');
+                L.DomEvent.disableClickPropagation(container);
+                L.DomEvent.disableScrollPropagation(container);
+
+                const label = L.DomUtil.create('label', '', container);
+                label.innerText = '快速定位：';
+
+                const select = L.DomUtil.create('select', '', container);
+                locations.forEach((loc, index) => {
+                    const option = L.DomUtil.create('option', '', select);
+                    option.value = index;
+                    option.innerText = loc.name;
+                });
+
+                select.addEventListener('change', function (e) {
+                    const target = locations[e.target.value];
+                    if (target) {
+                        map.flyTo(target.coords, target.zoom, {
+                            duration: 1.5
+                        });
+                    }
+                });
+
+                return container;
+            }
+        });
+
+        map.addControl(new CityControl());
+
+        // =========================================================================
+        // 5. 沉浸看图模式切换逻辑
+        // =========================================================================
+        const immersiveBtn = document.getElementById('immersive-btn');
+
+        function toggleImmersive(forceState) {
+            const isImmersive = typeof forceState === 'boolean'
+                ? forceState
+                : !document.body.classList.contains('immersive-mode');
+            
+            document.body.classList.toggle('immersive-mode', isImmersive);
+            immersiveBtn.innerText = isImmersive ? '退出沉浸' : '沉浸看图';
+        }
+
+        immersiveBtn.addEventListener('click', () => toggleImmersive());
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'h' || e.key === 'H') {
+                toggleImmersive();
+            } else if (e.key === 'Escape' && document.body.classList.contains('immersive-mode')) {
+                toggleImmersive(false);
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "hk.cqcq.qso.twa",
+        "sha256_cert_fingerprints": ["EE:C0:63:00:DB:01:E1:18:FF:E4:7F:B3:4E:BC:5B:ED:AE:7D:4B:01:8B:7E:4D:85:A6:39:EC:4C:E8:0B:A2:9F"]
+      }
+    }]
