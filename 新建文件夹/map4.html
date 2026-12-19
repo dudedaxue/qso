@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>Leaflet 多底图沉浸浏览器</title>
+    
+    <!-- 引入 Leaflet 样式文件 -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            height: 100dvh; /* 动态视口高度，解决手机浏览器地址栏遮挡问题 */
+            overflow: hidden;
+            background-color: #0b0e14;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        #map {
+            width: 100%;
+            height: 100%;
+            height: 100dvh;
+        }
+
+        /* 手机端刘海屏/安全区域适配 */
+        .leaflet-top {
+            top: env(safe-area-inset-top, 0px);
+        }
+        .leaflet-bottom {
+            bottom: env(safe-area-inset-bottom, 0px);
+        }
+        .leaflet-left {
+            left: env(safe-area-inset-left, 0px);
+        }
+        .leaflet-right {
+            right: env(safe-area-inset-right, 0px);
+        }
+
+        /* 自定义快速定位控件样式 */
+        .city-selector-box {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            padding: 6px 10px;
+            border-radius: 6px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            border: 1px solid rgba(0, 0, 0, 0.12);
+        }
+        .city-selector-box label {
+            font-size: 13px;
+            font-weight: 600;
+            color: #222;
+            white-space: nowrap;
+        }
+        .city-selector-box select {
+            padding: 4px 6px;
+            font-size: 13px;
+            color: #111;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            outline: none;
+            cursor: pointer;
+            background-color: #fff;
+            max-width: 165px;
+        }
+        .city-selector-box select:hover {
+            border-color: #666;
+        }
+
+        /* 右下角沉浸模式切换按钮 */
+        .immersive-toggle-btn {
+            position: fixed;
+            right: calc(12px + env(safe-area-inset-right, 0px));
+            bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+            z-index: 1000;
+            background: rgba(20, 24, 32, 0.85);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            padding: 8px 14px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            user-select: none;
+        }
+        .immersive-toggle-btn:hover {
+            background: rgba(35, 42, 56, 0.95);
+            transform: translateY(-1px);
+        }
+        .immersive-toggle-btn:active {
+            transform: scale(0.96);
+        }
+
+        /* 沉浸模式激活时隐藏所有 Leaflet 原生与自定义控件 */
+        body.immersive-mode .leaflet-control-container {
+            display: none !important;
+        }
+        body.immersive-mode .immersive-toggle-btn {
+            background: rgba(20, 24, 32, 0.45);
+            border-color: rgba(255, 255, 255, 0.15);
+            bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+        }
+        body.immersive-mode .immersive-toggle-btn:hover {
+            background: rgba(20, 24, 32, 0.85);
+        }
+
+        /* ================= 移动端专属适配 ================= */
+        @media (max-width: 768px) {
+            /* 左上角缩放控件缩小一点并对齐 */
+            .leaflet-top.leaflet-left {
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 6px;
+                padding-top: 8px;
+                padding-left: 8px;
+            }
+            .leaflet-top.leaflet-left .leaflet-control {
+                margin: 0 !important;
+            }
+            .leaflet-touch .leaflet-bar a {
+                width: 34px;
+                height: 34px;
+                line-height: 34px;
+                font-size: 18px;
+            }
+
+            /* 快速定位框在手机上更紧凑整齐 */
+            .city-selector-box {
+                padding: 4px 8px;
+                border-radius: 6px;
+            }
+            .city-selector-box label {
+                display: none; /* 手机端隐藏“定位：”文字，下拉框第一项直接提示，节省横向空间 */
+            }
+            .city-selector-box select {
+                font-size: 13px;
+                padding: 4px 4px;
+                max-width: 145px;
+                height: 28px;
+            }
+
+            /* 右上角底图切换面板在手机上默认紧凑，展开时限制高度与宽度避免遮挡屏幕 */
+            .leaflet-top.leaflet-right {
+                padding-top: 8px;
+                padding-right: 8px;
+            }
+            .leaflet-top.leaflet-right .leaflet-control {
+                margin: 0 !important;
+            }
+            .leaflet-control-layers-expanded {
+                padding: 8px 10px !important;
+                font-size: 13px !important;
+                max-width: 56vw;
+                max-height: 55dvh;
+                overflow-y: auto;
+                background: rgba(255, 255, 255, 0.95) !important;
+                backdrop-filter: blur(8px);
+                -webkit-backdrop-filter: blur(8px);
+                border-radius: 8px !important;
+            }
+            .leaflet-control-layers-base label {
+                padding: 4px 0;
+                display: flex;
+                align-items: center;
+                gap: 4px;
+            }
+
+            /* 手机端版权水印缩小 */
+            .leaflet-control-attribution {
+                font-size: 10px !important;
+                max-width: 55vw;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+
+            /* 手机端沉浸按钮位置优化 */
+            .immersive-toggle-btn {
+                padding: 8px 13px;
+                font-size: 13px;
+                bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+                right: calc(10px + env(safe-area-inset-right, 0px));
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+
+    <!-- 沉浸看图开关按钮 -->
+    <button id="immersiveBtn" class="immersive-toggle-btn" title="快捷键 H 切换 / Esc 退出">
+        <span id="immersiveIcon">👁️</span>
+        <span id="immersiveText">沉浸看图</span>
+    </button>
+
+    <!-- 引入 Leaflet 脚本文件 -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        // =========================================================================
+        // 1. 定义 4 种精选底图
+        // =========================================================================
+        // 1) 高德 - 纯卫星影像 (默认)
+        const gaodeSatImg = L.tileLayer('https://webst{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {
+            subdomains: ['01', '02', '03', '04'],
+            maxZoom: 18,
+            attribution: '&copy; 高德卫星影像'
+        });
+
+        // 2) 高德 - 城市标准 (中文)
+        const gaodeCityCN = L.tileLayer('https://webrd{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}', {
+            subdomains: ['01', '02', '03', '04'],
+            maxZoom: 18,
+            attribution: '&copy; 高德地图'
+        });
+
+        // 3) Esri - 暗黑科技底图 (暗灰底图 + 暗灰路网地名标注)
+        const esriDarkBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 16,
+            attribution: 'Tiles &copy; Esri'
+        });
+        const esriDarkRef = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 16
+        });
+        const esriDarkTech = L.layerGroup([esriDarkBase, esriDarkRef]);
+
+        // 4) Esri - 海洋地形图 (海底高程地貌 + 海洋地名标注)
+        const esriOceanBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 13,
+            attribution: 'Tiles &copy; Esri Ocean'
+        });
+        const esriOceanRef = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Reference/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 13
+        });
+        const esriOceanMap = L.layerGroup([esriOceanBase, esriOceanRef]);
+
+        // =========================================================================
+        // 2. 初始化地图（默认显示世界全景 + 高德纯卫星影像）
+        // =========================================================================
+        const isMobile = window.innerWidth <= 768;
+
+        const map = L.map('map', {
+            center: [25.0, 105.0],          // 世界全景默认视角
+            zoom: isMobile ? 2 : 3,         // 手机端屏幕窄，zoom=2 视野更完整
+            minZoom: 2,
+            layers: [gaodeSatImg],          // 默认加载高德纯卫星影像
+            zoomControl: true
+        });
+
+        // =========================================================================
+        // 3. 右上角底图切换控件（桌面端默认展开，手机端默认收起避免遮挡地图）
+        // =========================================================================
+        const baseMaps = {
+            "高德 - 纯卫星影像": gaodeSatImg,
+            "高德 - 城市标准 (中文)": gaodeCityCN,
+            "Esri - 暗黑科技底图": esriDarkTech,
+            "海洋地形图": esriOceanMap
+        };
+
+        const layerControl = L.control.layers(baseMaps, null, {
+            collapsed: isMobile
+        }).addTo(map);
+
+        // =========================================================================
+        // 4. 左上角快速定位控件（分组展示：全球视野、中国重点城市、各大国首都、海域）
+        // =========================================================================
+        const locationGroups = [
+            {
+                group: "🌐 全球视野",
+                items: [
+                    { name: "🌍 世界全景", coords: [25.0, 105.0], zoom: isMobile ? 2 : 3 }
+                ]
+            },
+            {
+                group: "🇨🇳 中国重点城市",
+                items: [
+                    { name: "北京 (首都)", coords: [39.9042, 116.4074], zoom: 12 },
+                    { name: "上海", coords: [31.2304, 121.4737], zoom: 12 },
+                    { name: "南京", coords: [32.0603, 118.7969], zoom: 12 },
+                    { name: "香港", coords: [22.3193, 114.1694], zoom: 13 },
+                    { name: "广州", coords: [23.1291, 113.2644], zoom: 12 },
+                    { name: "深圳", coords: [22.5431, 114.0579], zoom: 12 },
+                    { name: "杭州", coords: [30.2741, 120.1551], zoom: 12 },
+                    { name: "成都", coords: [30.5728, 104.0668], zoom: 12 },
+                    { name: "武汉", coords: [30.5928, 114.3055], zoom: 12 },
+                    { name: "西安", coords: [34.3416, 108.9398], zoom: 12 },
+                    { name: "重庆", coords: [29.5630, 106.5516], zoom: 12 },
+                    { name: "台北", coords: [25.0330, 121.5654], zoom: 12 }
+                ]
+            },
+            {
+                group: "🏛️ 各大国首都",
+                items: [
+                    { name: "美国 · 华盛顿", coords: [38.9072, -77.0369], zoom: 12 },
+                    { name: "俄罗斯 · 莫斯科", coords: [55.7558, 37.6173], zoom: 11 },
+                    { name: "英国 · 伦敦", coords: [51.5074, -0.1278], zoom: 12 },
+                    { name: "法国 · 巴黎", coords: [48.8566, 2.3522], zoom: 12 },
+                    { name: "德国 · 柏林", coords: [52.5200, 13.4050], zoom: 12 },
+                    { name: "日本 · 东京", coords: [35.6762, 139.6503], zoom: 11 },
+                    { name: "韩国 · 首尔", coords: [37.5665, 126.9780], zoom: 12 },
+                    { name: "印度 · 新德里", coords: [28.6139, 77.2090], zoom: 12 },
+                    { name: "澳大利亚 · 堪培拉", coords: [-35.2809, 149.1300], zoom: 12 },
+                    { name: "加拿大 · 渥太华", coords: [45.4215, -75.6972], zoom: 12 },
+                    { name: "巴西 · 巴西利亚", coords: [-15.7975, -47.8919], zoom: 12 },
+                    { name: "意大利 · 罗马", coords: [41.9028, 12.4964], zoom: 12 },
+                    { name: "西班牙 · 马德里", coords: [40.4168, -3.7038], zoom: 12 },
+                    { name: "新加坡 · 新加坡", coords: [1.3521, 103.8198], zoom: 12 },
+                    { name: "埃及 · 开罗", coords: [30.0444, 31.2357], zoom: 12 },
+                    { name: "南非 · 比勒陀利亚", coords: [-25.7479, 28.2293], zoom: 12 }
+                ]
+            },
+            {
+                group: "🌊 海洋与海沟",
+                items: [
+                    { name: "南海及周边海域", coords: [15.0, 115.0], zoom: 5 },
+                    { name: "马里亚纳海沟", coords: [11.35, 142.20], zoom: 6 }
+                ]
+            }
+        ];
+
+        // 展平列表用于索引查找
+        const flatLocations = [];
+
+        const CityControl = L.Control.extend({
+            options: {
+                position: 'topleft'
+            },
+            onAdd: function () {
+                const container = L.DomUtil.create('div', 'city-selector-box');
+                L.DomEvent.disableClickPropagation(container);
+                L.DomEvent.disableScrollPropagation(container);
+
+                const label = L.DomUtil.create('label', '', container);
+                label.innerText = '快速定位：';
+
+                const select = L.DomUtil.create('select', '', container);
+
+                locationGroups.forEach(groupObj => {
+                    const optgroup = L.DomUtil.create('optgroup', '', select);
+                    optgroup.label = groupObj.group;
+
+                    groupObj.items.forEach(item => {
+                        const idx = flatLocations.length;
+                        flatLocations.push(item);
+
+                        const option = L.DomUtil.create('option', '', optgroup);
+                        option.value = idx;
+                        option.innerText = item.name;
+                    });
+                });
+
+                select.addEventListener('change', function (e) {
+                    const target = flatLocations[e.target.value];
+                    if (target) {
+                        map.flyTo(target.coords, target.zoom, {
+                            duration: 1.5
+                        });
+                    }
+                    // 手机端选择完自动失去焦点收起键盘/选择器
+                    select.blur();
+                });
+
+                return container;
+            }
+        });
+
+        map.addControl(new CityControl());
+
+        // =========================================================================
+        // 5. 沉浸看图模式逻辑（支持移动端全屏 API + 隐藏所有 UI 控件）
+        // =========================================================================
+        const immersiveBtn = document.getElementById('immersiveBtn');
+        const immersiveText = document.getElementById('immersiveText');
+        const immersiveIcon = document.getElementById('immersiveIcon');
+        let isImmersive = false;
+
+        function setImmersiveMode(enable) {
+            isImmersive = enable;
+            if (isImmersive) {
+                document.body.classList.add('immersive-mode');
+                immersiveText.innerText = '退出沉浸';
+                immersiveIcon.innerText = '✕';
+
+                // 尝试触发浏览器真全屏（如 Android Chrome 等支持 Fullscreen API 的浏览器）
+                const docEl = document.documentElement;
+                if (docEl.requestFullscreen && !document.fullscreenElement) {
+                    docEl.requestFullscreen().catch(() => {});
+                } else if (docEl.webkitRequestFullscreen && !document.webkitFullscreenElement) {
+                    docEl.webkitRequestFullscreen();
+                }
+            } else {
+                document.body.classList.remove('immersive-mode');
+                immersiveText.innerText = '沉浸看图';
+                immersiveIcon.innerText = '👁️';
+
+                if (document.fullscreenElement && document.exitFullscreen) {
+                    document.exitFullscreen().catch(() => {});
+                } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
+                    document.webkitExitFullscreen();
+                }
+            }
+            // 通知 Leaflet 重新计算容器尺寸
+            setTimeout(() => map.invalidateSize(), 200);
+        }
+
+        immersiveBtn.addEventListener('click', function () {
+            setImmersiveMode(!isImmersive);
+        });
+
+        // 键盘快捷键支持：H 切换，Esc 退出
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'h' || e.key === 'H') {
+                setImmersiveMode(!isImmersive);
+            } else if (e.key === 'Escape' && isImmersive) {
+                setImmersiveMode(false);
+            }
+        });
+
+        // 窗口旋转或尺寸变化时自动适配地图大小
+        window.addEventListener('resize', function () {
+            map.invalidateSize();
+        });
+    </script>
+</body>
+</html>

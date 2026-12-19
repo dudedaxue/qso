@@ -1,0 +1,64 @@
+{
+  "name": "极速全球地图-qth速查",
+  "short_name": "极速全球地图",
+  "description": "极速沉浸式全球卫星与城市地图浏览，支持实时WGS84经纬度、8位QTH网格、CQ与ITU无线电分区速查。",
+  "id": "/map.html",
+  "start_url": "/map.html",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "fullscreen"
+  ],
+  "orientation": "any",
+  "background_color": "#0b0f19",
+  "theme_color": "#0b0f19",
+  "dir": "auto",
+  "lang": "zh-CN",
+  "categories": [
+    "navigation",
+    "utilities",
+    "travel"
+  ],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "QTH 速查地图",
+      "short_name": "QTH地图",
+      "description": "打开极速全球地图与QTH定位速查",
+      "url": "/map.html",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}
