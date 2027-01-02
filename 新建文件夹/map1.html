@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>极速全球地图-qth速查</title>
+    
+    <!-- PWA & 独立全屏应用配置 -->
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#0b0f19">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="极速全球地图">
+    <link rel="apple-touch-icon" href="/icon-192.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png">
+    
+    <!-- 引入 Leaflet 样式文件 -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: #0b0f19;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #map {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            min-height: -webkit-fill-available;
+            background: #0b0f19;
+            z-index: 1;
+        }
+
+        /* 中心十字准星 */
+        .center-crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 24px;
+            height: 24px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 500;
+            transition: opacity 0.25s ease;
+        }
+        .center-crosshair::before,
+        .center-crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(56, 189, 248, 0.85);
+            box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+        }
+        .center-crosshair::before {
+            top: 11px;
+            left: 0;
+            width: 24px;
+            height: 2px;
+        }
+        .center-crosshair::after {
+            top: 0;
+            left: 11px;
+            width: 2px;
+            height: 24px;
+        }
+
+        /* 沉浸模式隐藏控件 */
+        body.immersive-mode .leaflet-control-container,
+        body.immersive-mode .center-crosshair {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        /* 安全区域适配 */
+        .leaflet-top {
+            top: env(safe-area-inset-top, 0px);
+        }
+        .leaflet-bottom {
+            bottom: env(safe-area-inset-bottom, 0px);
+        }
+        .leaflet-left {
+            left: env(safe-area-inset-left, 0px);
+        }
+        .leaflet-right {
+            right: env(safe-area-inset-right, 0px);
+        }
+
+        /* 左上角快速定位框 */
+        .city-selector-box {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            padding: 6px 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 0 2px 10px rgba(0,0,0,0.4);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 10px !important;
+            margin-left: 10px !important;
+        }
+        .city-selector-box label {
+            font-size: 13px;
+            font-weight: 600;
+            color: #e2e8f0;
+            white-space: nowrap;
+        }
+        .city-selector-box select {
+            padding: 4px 6px;
+            font-size: 13px;
+            color: #f8fafc;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 5px;
+            outline: none;
+            cursor: pointer;
+            background-color: rgba(30, 41, 59, 0.9);
+            max-width: 150px;
+        }
+        .city-selector-box select option,
+        .city-selector-box select optgroup {
+            background-color: #0f172a;
+            color: #f8fafc;
+        }
+
+        /* 右上角图层切换美化 */
+        .leaflet-control-layers {
+            background: rgba(15, 23, 42, 0.88) !important;
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.15) !important;
+            border-radius: 8px !important;
+            color: #f1f5f9 !important;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.4) !important;
+            margin-top: 10px !important;
+            margin-right: 10px !important;
+        }
+        .leaflet-control-layers-expanded {
+            padding: 8px 12px !important;
+            font-size: 13px;
+        }
+        .leaflet-control-layers-list {
+            max-height: 60vh;
+            overflow-y: auto;
+        }
+
+        /* 左下角一体化对齐坞站 */
+        .bottom-left-dock {
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+            margin-left: 10px !important;
+            margin-bottom: 12px !important;
+            pointer-events: none;
+        }
+        .bottom-left-dock > * {
+            pointer-events: auto;
+        }
+
+        /* 左侧按钮列：GPS 定位 + 放大缩小 */
+        .nav-buttons-col {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            width: 34px;
+        }
+        .gps-btn {
+            width: 34px;
+            height: 34px;
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 6px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            color: #e2e8f0;
+            transition: all 0.2s ease;
+            padding: 0;
+        }
+        .gps-btn:hover {
+            background: rgba(30, 41, 59, 0.95);
+        }
+        .gps-btn.active {
+            background: #0284c7;
+            border-color: #38bdf8;
+            color: #ffffff;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+        }
+        .gps-btn.loading svg {
+            animation: spin 1.2s linear infinite;
+        }
+        @keyframes spin {
+            100% { transform: rotate(360deg); }
+        }
+
+        .zoom-group {
+            display: flex;
+            flex-direction: column;
+            border-radius: 6px;
+            overflow: hidden;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        }
+        .zoom-btn {
+            width: 32px;
+            height: 32px;
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: none;
+            color: #f8fafc;
+            font-size: 18px;
+            font-weight: bold;
+            line-height: 32px;
+            text-align: center;
+            cursor: pointer;
+            padding: 0;
+        }
+        .zoom-btn:first-child {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        .zoom-btn:active {
+            background: rgba(56, 189, 248, 0.3);
+        }
+
+        /* 右侧信息列：比例尺(上) + 位置编码面板(下) */
+        .info-stack-col {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 4px;
+        }
+
+        /* 无重影清晰比例尺 */
+        .custom-scale-wrapper .leaflet-control-scale {
+            margin: 0 !important;
+        }
+        .custom-scale-wrapper .leaflet-control-scale-line {
+            background: rgba(15, 23, 42, 0.85) !important;
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            border: 1px solid rgba(255, 255, 255, 0.45) !important;
+            border-top: none !important;
+            color: #f8fafc !important;
+            text-shadow: none !important;
+            font-size: 10px !important;
+            font-weight: 600 !important;
+            line-height: 1.2 !important;
+            padding: 1px 6px 2px !important;
+            border-radius: 0 0 4px 4px;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+        }
+
+        /* 紧凑型位置编码面板 */
+        .radio-coord-panel {
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 6px;
+            padding: 5px 8px;
+            color: #f1f5f9;
+            font-size: 11px;
+            line-height: 1.35;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 3px;
+            min-height: 46px;
+        }
+        .coord-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+        }
+        .copy-item {
+            cursor: pointer;
+            padding: 1px 4px;
+            border-radius: 3px;
+            transition: background 0.15s;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        .copy-item:hover {
+            background: rgba(56, 189, 248, 0.25);
+        }
+        .copy-item:active {
+            background: rgba(56, 189, 248, 0.45);
+        }
+        .tag-label {
+            color: #38bdf8;
+            font-weight: 700;
+            margin-right: 2px;
+        }
+
+        /* 右下角沉浸看图按钮 */
+        .immersive-btn {
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            color: #f8fafc;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 8px;
+            padding: 7px 12px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.45);
+            margin-right: 10px !important;
+            margin-bottom: 12px !important;
+            transition: all 0.2s ease;
+            pointer-events: auto !important;
+            opacity: 1 !important;
+        }
+        body.immersive-mode .immersive-btn {
+            background: rgba(15, 23, 42, 0.55);
+            border-color: rgba(255, 255, 255, 0.12);
+            color: rgba(255, 255, 255, 0.85);
+        }
+
+        /* 隐藏默认版权角标避免遮挡 */
+        .leaflet-control-attribution {
+            display: none !important;
+        }
+
+        /* 提示 Toast */
+        .toast-msg {
+            position: fixed;
+            top: calc(env(safe-area-inset-top, 10px) + 54px);
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.92);
+            color: #38bdf8;
+            border: 1px solid rgba(56, 189, 248, 0.4);
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 500;
+            z-index: 2000;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.25s ease;
+            white-space: nowrap;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+        }
+        .toast-msg.show {
+            opacity: 1;
+        }
+
+        /* 手机端小屏适配 */
+        @media (max-width: 600px) {
+            .city-selector-box label {
+                display: none;
+            }
+            .city-selector-box select {
+                max-width: 135px;
+                font-size: 12px;
+            }
+            .radio-coord-panel {
+                font-size: 10px;
+                padding: 4px 6px;
+            }
+            .immersive-btn {
+                padding: 6px 9px;
+                font-size: 11px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+    <div class="center-crosshair" id="crosshair"></div>
+    <div class="toast-msg" id="toast">已复制</div>
+
+    <!-- 引入 Leaflet 脚本文件 -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        // ================= 0. 注册离线 Service Worker (PWA 满分必备) =================
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(() => {});
+            });
+        }
+
+        // ================= 1. 底图定义 =================
+        // 高德 - 纯卫星影像 (style=6)
+        const gaodeSatImg = L.tileLayer('https://webst{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {
+            subdomains: ['01', '02', '03', '04'],
+            maxZoom: 18
+        });
+
+        // 高德 - 城市标准 (中文, style=7)
+        const gaodeCityCN = L.tileLayer('https://webrd{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}', {
+            subdomains: ['01', '02', '03', '04'],
+            maxZoom: 18
+        });
+
+        // Esri - 暗黑科技底图
+        const esriDarkBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 16
+        });
+        const esriDarkRef = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 16
+        });
+        const esriDarkTech = L.layerGroup([esriDarkBase, esriDarkRef]);
+
+        // 海洋地形图
+        const esriOceanBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 13
+        });
+        const esriOceanRef = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Reference/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 13
+        });
+        const oceanTopoMap = L.layerGroup([esriOceanBase, esriOceanRef]);
+
+        // ================= 2. 初始化地图 =================
+        const isMobile = window.innerWidth <= 600;
+        const map = L.map('map', {
+            center: [25.0, 105.0],
+            zoom: isMobile ? 2 : 3,
+            layers: [gaodeSatImg],
+            zoomControl: false,
+            attributionControl: false
+        });
+
+        let currentBaseName = "高德 - 纯卫星影像";
+        map.on('baselayerchange', function(e) {
+            currentBaseName = e.name;
+            updateCenterInfo();
+        });
+
+        // ================= 3. 右上角底图切换控件 =================
+        const baseMaps = {
+            "高德 - 纯卫星影像": gaodeSatImg,
+            "高德 - 城市标准 (中文)": gaodeCityCN,
+        //    "Esri - 暗黑科技底图": esriDarkTech,
+            "海洋地形图": oceanTopoMap
+        };
+        L.control.layers(baseMaps, null, { collapsed: isMobile }).addTo(map);
+
+        // ================= 4. 左上角快速定位控件 =================
+        const locationGroups = [
+            {
+                group: "全球视野",
+                items: [
+                    { name: "世界地图全景", coords: [25.0, 105.0], zoom: isMobile ? 2 : 3 }
+                ]
+            },
+            {
+                group: "中国重点城市",
+                items: [
+                    { name: "北京市", coords: [39.9042, 116.4074], zoom: 12 },
+                    { name: "上海市", coords: [31.2304, 121.4737], zoom: 12 },
+                    { name: "南京市", coords: [32.0603, 118.7969], zoom: 12 },
+                    { name: "香港特别行政区", coords: [22.3193, 114.1694], zoom: 13 },
+                    { name: "广州市", coords: [23.1291, 113.2644], zoom: 12 },
+                    { name: "深圳市", coords: [22.5431, 114.0579], zoom: 12 },
+                    { name: "杭州市", coords: [30.2741, 120.1551], zoom: 12 },
+                    { name: "成都市", coords: [30.5728, 104.0668], zoom: 12 },
+                    { name: "武汉市", coords: [30.5928, 114.3055], zoom: 12 },
+                    { name: "西安市", coords: [34.3416, 108.9398], zoom: 12 },
+                    { name: "重庆市", coords: [29.5630, 106.5516], zoom: 12 },
+                    { name: "台北市", coords: [25.0330, 121.5654], zoom: 12 }
+                ]
+            },
+            {
+                group: "各大国首都",
+                items: [
+                    { name: "华盛顿 (美国)", coords: [38.9072, -77.0369], zoom: 12 },
+                    { name: "莫斯科 (俄罗斯)", coords: [55.7558, 37.6173], zoom: 11 },
+                    { name: "伦敦 (英国)", coords: [51.5074, -0.1278], zoom: 12 },
+                    { name: "巴黎 (法国)", coords: [48.8566, 2.3522], zoom: 12 },
+                    { name: "柏林 (德国)", coords: [52.5200, 13.4050], zoom: 12 },
+                    { name: "东京 (日本)", coords: [35.6762, 139.6503], zoom: 12 },
+                    { name: "首尔 (韩国)", coords: [37.5665, 126.9780], zoom: 12 },
+                    { name: "新德里 (印度)", coords: [28.6139, 77.2090], zoom: 12 },
+                    { name: "堪培拉 (澳大利亚)", coords: [-35.2809, 149.1300], zoom: 12 },
+                    { name: "渥太华 (加拿大)", coords: [45.4215, -75.6972], zoom: 12 },
+                    { name: "巴西利亚 (巴西)", coords: [-15.7975, -47.8919], zoom: 12 },
+                    { name: "罗马 (意大利)", coords: [41.9028, 12.4964], zoom: 12 },
+                    { name: "马德里 (西班牙)", coords: [40.4168, -3.7038], zoom: 12 },
+                    { name: "新加坡 (新加坡)", coords: [1.3521, 103.8198], zoom: 12 },
+                    { name: "开罗 (埃及)", coords: [30.0444, 31.2357], zoom: 12 },
+                    { name: "比勒陀利亚 (南非)", coords: [-25.7479, 28.2293], zoom: 12 }
+                ]
+            }
+        ];
+
+        const CityControl = L.Control.extend({
+            options: { position: 'topleft' },
+            onAdd: function () {
+                const container = L.DomUtil.create('div', 'city-selector-box');
+                L.DomEvent.disableClickPropagation(container);
+                L.DomEvent.disableScrollPropagation(container);
+
+                const label = L.DomUtil.create('label', '', container);
+                label.innerText = '定位：';
+
+                const select = L.DomUtil.create('select', '', container);
+                const flatList = [];
+
+                locationGroups.forEach(grp => {
+                    const optgroup = L.DomUtil.create('optgroup', '', select);
+                    optgroup.label = grp.group;
+                    grp.items.forEach(item => {
+                        const idx = flatList.length;
+                        flatList.push(item);
+                        const option = L.DomUtil.create('option', '', optgroup);
+                        option.value = idx;
+                        option.innerText = item.name;
+                    });
+                });
+
+                select.addEventListener('change', function (e) {
+                    const target = flatList[e.target.value];
+                    if (target) {
+                        map.flyTo(target.coords, target.zoom, { duration: 1.4 });
+                    }
+                });
+                return container;
+            }
+        });
+        map.addControl(new CityControl());
+
+        // ================= 5. 坐标纠偏与无线电编码算法 =================
+        function outOfChina(lat, lon) {
+            return (lon < 72.004 || lon > 137.8347) || (lat < 0.8293 || lat > 55.8271);
+        }
+        function transformLat(x, y) {
+            let ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+            ret += (20.0 * Math.sin(6.0 * x * Math.PI) + 20.0 * Math.sin(2.0 * x * Math.PI)) * 2.0 / 3.0;
+            ret += (20.0 * Math.sin(y * Math.PI) + 40.0 * Math.sin(y / 3.0 * Math.PI)) * 2.0 / 3.0;
+            ret += (160.0 * Math.sin(y / 12.0 * Math.PI) + 320 * Math.sin(y * Math.PI / 30.0)) * 2.0 / 3.0;
+            return ret;
+        }
+        function transformLon(x, y) {
+            let ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+            ret += (20.0 * Math.sin(6.0 * x * Math.PI) + 20.0 * Math.sin(2.0 * x * Math.PI)) * 2.0 / 3.0;
+            ret += (20.0 * Math.sin(x * Math.PI) + 40.0 * Math.sin(x / 3.0 * Math.PI)) * 2.0 / 3.0;
+            ret += (150.0 * Math.sin(x / 12.0 * Math.PI) + 300.0 * Math.sin(x / 30.0 * Math.PI)) * 2.0 / 3.0;
+            return ret;
+        }
+        function wgs84ToGcj02(lat, lon) {
+            if (outOfChina(lat, lon)) return [lat, lon];
+            const a = 6378245.0, ee = 0.00669342162296594323;
+            let dLat = transformLat(lon - 105.0, lat - 35.0);
+            let dLon = transformLon(lon - 105.0, lat - 35.0);
+            const radLat = lat / 180.0 * Math.PI;
+            let magic = Math.sin(radLat);
+            magic = 1 - ee * magic * magic;
+            const sqrtMagic = Math.sqrt(magic);
+            dLat = (dLat * 180.0) / ((a * (1 - ee)) / (magic * sqrtMagic) * Math.PI);
+            dLon = (dLon * 180.0) / (a / sqrtMagic * Math.cos(radLat) * Math.PI);
+            return [lat + dLat, lon + dLon];
+        }
+        function gcj02ToWgs84(lat, lon) {
+            if (outOfChina(lat, lon)) return [lat, lon];
+            const gcj = wgs84ToGcj02(lat, lon);
+            return [lat * 2 - gcj[0], lon * 2 - gcj[1]];
+        }
+
+        // 计算 8 位 QTH 梅登黑德网格码
+        function toMaidenhead(lat, lon) {
+            let adjLon = ((lon + 180) % 360 + 360) % 360;
+            let adjLat = Math.max(-90, Math.min(90, lat)) + 90;
+            const A = 'A'.charCodeAt(0);
+            const a = 'a'.charCodeAt(0);
+
+            const fieldLon = Math.floor(adjLon / 20);
+            const fieldLat = Math.floor(adjLat / 10);
+            adjLon %= 20;
+            adjLat %= 10;
+
+            const sqLon = Math.floor(adjLon / 2);
+            const sqLat = Math.floor(adjLat / 1);
+            adjLon %= 2;
+            adjLat %= 1;
+
+            const subLon = Math.floor(adjLon * 12);
+            const subLat = Math.floor(adjLat * 24);
+            adjLon = (adjLon * 12) % 1;
+            adjLat = (adjLat * 24) % 1;
+
+            const extLon = Math.floor(adjLon * 10);
+            const extLat = Math.floor(adjLat * 10);
+
+            return String.fromCharCode(A + fieldLon) +
+                   String.fromCharCode(A + fieldLat) +
+                   sqLon.toString() +
+                   sqLat.toString() +
+                   String.fromCharCode(a + subLon) +
+                   String.fromCharCode(a + subLat) +
+                   extLon.toString() +
+                   extLat.toString();
+        }
+
+        // 估算 CQ 分区 (WAZ 01-40)
+        function getCQZone(lat, lon) {
+            lon = ((lon + 180) % 360 + 360) % 360 - 180;
+            if (lat < -60) return "38";
+            if (lon >= 73 && lon <= 135 && lat >= 18 && lat <= 54) {
+                if (lon < 102 && lat > 27) return "23";
+                return "24";
+            }
+            if (lon >= 122 && lon <= 154 && lat >= 24 && lat <= 46) return "25";
+            if (lon >= 124 && lon <= 132 && lat >= 33 && lat <= 43) return "25";
+            if (lon >= 92 && lon <= 141 && lat >= -11 && lat <= 28) return "26";
+            if (lon >= 112 && lon <= 180 && lat >= -48 && lat <= -10) return "30";
+            if (lon >= -170 && lon <= -52 && lat >= 15 && lat <= 72) {
+                if (lon < -140) return "01";
+                if (lon < -105) return lat > 49 ? "04" : "03";
+                if (lon < -82) return "04";
+                return lat > 49 ? "02" : "05";
+            }
+            if (lon >= -82 && lon <= -34 && lat >= -56 && lat < 15) {
+                if (lat > 0) return "09";
+                if (lon < -65 && lat < -15) return "12";
+                if (lon >= -65 && lat < -20) return "13";
+                return "11";
+            }
+            if (lon >= -12 && lon <= 45 && lat >= 35 && lat <= 72) {
+                if (lon < 5) return "14";
+                if (lon < 25) return "15";
+                return "16";
+            }
+            if (lon >= 25 && lon <= 180 && lat > 45) {
+                if (lon < 60) return "16";
+                if (lon < 90) return "17";
+                if (lon < 135) return "18";
+                return "19";
+            }
+            if (lon >= 25 && lon <= 63 && lat >= 12 && lat <= 42) return "21";
+            if (lon >= 60 && lon <= 92 && lat >= 5 && lat <= 37) return "22";
+            if (lon >= -18 && lon <= 52 && lat >= -35 && lat < 35) {
+                if (lat > 15) return "33";
+                if (lat > -5) return lon < 15 ? "35" : "36";
+                return "38";
+            }
+            return "24";
+        }
+
+        // 估算 ITU 分区 (01-90)
+        function getITUZone(lat, lon) {
+            lon = ((lon + 180) % 360 + 360) % 360 - 180;
+            if (lat < -60) return "74";
+            if (lon >= 73 && lon <= 135 && lat >= 18 && lat <= 54) {
+                if (lon < 95) return "42";
+                if (lon < 110) return "43";
+                return "44";
+            }
+            if (lon >= 122 && lon <= 154 && lat >= 24 && lat <= 46) return "45";
+            if (lon >= 92 && lon <= 141 && lat >= -11 && lat <= 28) return "54";
+            if (lon >= 112 && lon <= 160 && lat >= -45 && lat <= -10) return lon < 135 ? "58" : "59";
+            if (lon >= 165 && lon <= 180 && lat >= -48 && lat <= -34) return "60";
+            if (lon >= -170 && lon <= -52 && lat >= 15 && lat <= 72) {
+                if (lon < -140) return "01";
+                if (lon < -115) return "06";
+                if (lon < -90) return "07";
+                return "08";
+            }
+            if (lon >= -82 && lon <= -34 && lat >= -56 && lat < 15) {
+                if (lat > 0) return "12";
+                if (lat > -20) return "13";
+                return "14";
+            }
+            if (lon >= -12 && lon <= 45 && lat >= 35 && lat <= 72) {
+                if (lon < 5) return "27";
+                if (lon < 25) return "28";
+                return "29";
+            }
+            if (lon >= 25 && lon <= 180 && lat > 45) {
+                if (lon < 60) return "29";
+                if (lon < 90) return "30";
+                if (lon < 120) return "32";
+                if (lon < 150) return "33";
+                return "34";
+            }
+            if (lon >= 25 && lon <= 63 && lat >= 12 && lat <= 42) return "39";
+            if (lon >= 60 && lon <= 92 && lat >= 5 && lat <= 37) return "41";
+            if (lon >= -18 && lon <= 52 && lat >= -35 && lat < 35) {
+                if (lat > 15) return "46";
+                if (lat > -5) return "47";
+                return "57";
+            }
+            return "44";
+        }
+
+        // ================= 6. 左下角一体化对齐坞站 =================
+        let gpsMarker = null;
+        let gpsCircle = null;
+        let isGpsActive = false;
+        let wgsEl, qthEl, cqEl, ituEl;
+
+        const BottomLeftDock = L.Control.extend({
+            options: { position: 'bottomleft' },
+            onAdd: function () {
+                const dock = L.DomUtil.create('div', 'bottom-left-dock');
+                L.DomEvent.disableClickPropagation(dock);
+                L.DomEvent.disableScrollPropagation(dock);
+
+                // 1. 左侧列：GPS 定位按钮 + 放大缩小按钮
+                const navCol = L.DomUtil.create('div', 'nav-buttons-col', dock);
+
+                const gpsBtn = L.DomUtil.create('button', 'gps-btn', navCol);
+                gpsBtn.title = "定位当前位置（再次点击清除）";
+                gpsBtn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path><circle cx="12" cy="12" r="8"></circle></svg>`;
+
+                gpsBtn.addEventListener('click', function () {
+                    if (isGpsActive) {
+                        if (gpsMarker) { map.removeLayer(gpsMarker); gpsMarker = null; }
+                        if (gpsCircle) { map.removeLayer(gpsCircle); gpsCircle = null; }
+                        isGpsActive = false;
+                        gpsBtn.classList.remove('active', 'loading');
+                        showToast("已隐藏当前定位点");
+                        return;
+                    }
+
+                    if (!navigator.geolocation) {
+                        showToast("当前浏览器不支持定位");
+                        return;
+                    }
+
+                    gpsBtn.classList.add('loading');
+                    navigator.geolocation.getCurrentPosition(
+                        function (pos) {
+                            gpsBtn.classList.remove('loading');
+                            gpsBtn.classList.add('active');
+                            isGpsActive = true;
+
+                            let lat = pos.coords.latitude;
+                            let lon = pos.coords.longitude;
+                            const acc = pos.coords.accuracy;
+
+                            if (currentBaseName.includes("高德")) {
+                                [lat, lon] = wgs84ToGcj02(lat, lon);
+                            }
+
+                            if (gpsMarker) map.removeLayer(gpsMarker);
+                            if (gpsCircle) map.removeLayer(gpsCircle);
+
+                            gpsCircle = L.circle([lat, lon], {
+                                radius: acc,
+                                color: '#38bdf8',
+                                fillColor: '#0284c7',
+                                fillOpacity: 0.18,
+                                weight: 1
+                            }).addTo(map);
+
+                            gpsMarker = L.circleMarker([lat, lon], {
+                                radius: 7,
+                                color: '#ffffff',
+                                fillColor: '#0284c7',
+                                fillOpacity: 1,
+                                weight: 2.5
+                            }).addTo(map);
+
+                            map.flyTo([lat, lon], Math.max(map.getZoom(), 15), { duration: 1.2 });
+                            showToast(`定位成功 (精度 ${Math.round(acc)}m)`);
+                        },
+                        function (err) {
+                            gpsBtn.classList.remove('loading');
+                            if (err.code === 1) {
+                                showToast("定位权限被拒绝，请在浏览器设置中允许");
+                            } else {
+                                showToast("无法获取当前位置，请检查 GPS 信号");
+                            }
+                        },
+                        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+                    );
+                });
+
+                const zoomGroup = L.DomUtil.create('div', 'zoom-group', navCol);
+                const zoomInBtn = L.DomUtil.create('button', 'zoom-btn', zoomGroup);
+                zoomInBtn.innerText = '+';
+                zoomInBtn.title = '放大';
+                zoomInBtn.addEventListener('click', () => map.zoomIn());
+
+                const zoomOutBtn = L.DomUtil.create('button', 'zoom-btn', zoomGroup);
+                zoomOutBtn.innerText = '−';
+                zoomOutBtn.title = '缩小';
+                zoomOutBtn.addEventListener('click', () => map.zoomOut());
+
+                // 2. 右侧列：比例尺(上) + 位置编码面板(下)
+                const infoCol = L.DomUtil.create('div', 'info-stack-col', dock);
+
+                const scaleWrapper = L.DomUtil.create('div', 'custom-scale-wrapper', infoCol);
+                const scaleCtrl = L.control.scale({ metric: true, imperial: false, maxWidth: 110 });
+                scaleCtrl.addTo(map);
+                scaleWrapper.appendChild(scaleCtrl.getContainer());
+
+                const panel = L.DomUtil.create('div', 'radio-coord-panel', infoCol);
+
+                const row1 = L.DomUtil.create('div', 'coord-row', panel);
+                wgsEl = L.DomUtil.create('span', 'copy-item', row1);
+                wgsEl.title = "点击复制 WGS84 坐标";
+                wgsEl.addEventListener('click', () => copyText(wgsEl.dataset.val, "WGS84 坐标已复制"));
+
+                const row2 = L.DomUtil.create('div', 'coord-row', panel);
+                qthEl = L.DomUtil.create('span', 'copy-item', row2);
+                qthEl.title = "点击复制 QTH 网格码";
+                qthEl.addEventListener('click', () => copyText(qthEl.dataset.val, "QTH 网格已复制"));
+
+                cqEl = L.DomUtil.create('span', 'copy-item', row2);
+                cqEl.title = "点击复制 CQ 分区";
+                cqEl.addEventListener('click', () => copyText(cqEl.dataset.val, "CQ 分区已复制"));
+
+                ituEl = L.DomUtil.create('span', 'copy-item', row2);
+                ituEl.title = "点击复制 ITU 分区";
+                ituEl.addEventListener('click', () => copyText(ituEl.dataset.val, "ITU 分区已复制"));
+
+                return dock;
+            }
+        });
+        map.addControl(new BottomLeftDock());
+
+        function updateCenterInfo() {
+            if (!wgsEl) return;
+            const c = map.getCenter();
+            let lat = c.lat;
+            let lon = ((c.lng + 180) % 360 + 360) % 360 - 180;
+
+            if (currentBaseName.includes("高德")) {
+                [lat, lon] = gcj02ToWgs84(lat, lon);
+            }
+
+            const latStr = Math.abs(lat).toFixed(5) + (lat >= 0 ? '°N' : '°S');
+            const lonStr = Math.abs(lon).toFixed(5) + (lon >= 0 ? '°E' : '°W');
+            const wgsText = `${latStr}, ${lonStr}`;
+
+            const qth = toMaidenhead(lat, lon);
+            const cq = getCQZone(lat, lon);
+            const itu = getITUZone(lat, lon);
+
+            wgsEl.innerHTML = `<span class="tag-label">WGS84</span>${wgsText}`;
+            wgsEl.dataset.val = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+
+            qthEl.innerHTML = `<span class="tag-label">QTH</span>${qth}`;
+            qthEl.dataset.val = qth;
+
+            cqEl.innerHTML = `<span class="tag-label">CQ</span>${cq}`;
+            cqEl.dataset.val = `CQ ${cq}`;
+
+            ituEl.innerHTML = `<span class="tag-label">ITU</span>${itu}`;
+            ituEl.dataset.val = `ITU ${itu}`;
+        }
+
+        map.on('move', updateCenterInfo);
+        updateCenterInfo();
+
+        // ================= 7. 右下角沉浸看图按钮 =================
+        const ImmersiveControl = L.Control.extend({
+            options: { position: 'bottomright' },
+            onAdd: function () {
+                const btn = L.DomUtil.create('button', 'immersive-btn');
+                btn.innerText = '沉浸看图';
+                btn.title = '切换沉浸模式 (快捷键 H / Esc)';
+                L.DomEvent.disableClickPropagation(btn);
+
+                btn.addEventListener('click', function () {
+                    toggleImmersive(btn);
+                });
+                return btn;
+            }
+        });
+        map.addControl(new ImmersiveControl());
+
+        function toggleImmersive(btn) {
+            const isImm = document.body.classList.toggle('immersive-mode');
+            if (btn) btn.innerText = isImm ? '退出沉浸' : '沉浸看图';
+            if (isImm && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else if (!isImm && document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            }
+        }
+
+        document.addEventListener('keydown', function (e) {
+            const btn = document.querySelector('.immersive-btn');
+            if (e.key === 'h' || e.key === 'H') {
+                toggleImmersive(btn);
+            } else if (e.key === 'Escape' && document.body.classList.contains('immersive-mode')) {
+                toggleImmersive(btn);
+            }
+        });
+
+        // ================= 8. 工具函数与视口修正 =================
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.innerText = msg;
+            toast.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.remove('show'), 2000);
+        }
+
+        function copyText(text, successMsg) {
+            if (!text) return;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(() => showToast(`${successMsg}: ${text}`)).catch(() => fallbackCopy(text, successMsg));
+            } else {
+                fallbackCopy(text, successMsg);
+            }
+        }
+
+        function fallbackCopy(text, successMsg) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                showToast(`${successMsg}: ${text}`);
+            } catch (e) {}
+            document.body.removeChild(ta);
+        }
+
+        function fixViewportSize() {
+            const mapEl = document.getElementById('map');
+            mapEl.style.height = window.innerHeight + 'px';
+            map.invalidateSize();
+        }
+        window.addEventListener('load', () => {
+            fixViewportSize();
+            setTimeout(fixViewportSize, 300);
+            setTimeout(fixViewportSize, 800);
+        });
+        window.addEventListener('resize', fixViewportSize);
+        window.addEventListener('orientationchange', () => setTimeout(fixViewportSize, 250));
+    </script>
+</body>
+</html>
